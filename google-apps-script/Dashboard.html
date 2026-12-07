@@ -102,6 +102,14 @@ section[hidden] { display: none; }
 .ix-histo table { width: auto; min-width: 260px; }
 .ix-histo td, .ix-histo td.n { padding: 4px 12px 4px 0; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; }
 .saisie-paie input { width: 64px; padding: 3px 4px; text-align: right; }
+.progres { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin: 6px 0 2px; max-width: 520px; }
+.progres > div { height: 100%; width: 0; background: #2b6cb0; border-radius: 4px; transition: width .5s ease; }
+.progres.fini > div { background: #2f855a; } .progres.echec > div { background: #c0392b; }
+.progres-texte { font-size: 12px; color: var(--text-2); }
+.verdict { border-radius: 8px; padding: 10px 14px; margin: 8px 0 4px; font-size: 14px; line-height: 1.5; }
+.verdict.ok { background: #e8f6ee; border: 1px solid #2f855a; color: #1e5c3a; }
+.verdict.attention { background: #fff4e5; border: 1px solid #dd6b20; color: #7b341e; }
+.verdict ul { margin: 6px 0 0; padding-left: 20px; } .verdict li { margin: 3px 0; }
 .saisie-paie input.txt { width: 110px; text-align: left; }
 .saisie-paie input.nom { width: 120px; text-align: left; font-weight: 600; }
 .saisie-paie input.lu { background: #eaf6ee; border-color: #7cc49a; }
@@ -177,6 +185,7 @@ details.prefac td:last-child { min-width: 200px; white-space: normal; }
 .depot.survol { border-color: var(--accent); background: var(--surface-2); }
 .fichier { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .fichier .nom { font-weight: 600; }
+.fichier > div { flex: 1 1 100%; }
 .verif { background: var(--surface-2); border-radius: 8px; padding: 10px; margin: 6px 0 10px; width: 100%; }
 .verif .entete { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .verif label { font-size: 12px; color: var(--text-2); display: flex; flex-direction: column; gap: 3px; }
@@ -270,7 +279,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
 </head>
 <body>
 <header>
-  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v19/11-paie6</span></div></div></div>
+  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v07/12-prefac1</span></div></div></div>
   <label class="maj" for="filtreSociete">Société</label>
   <select id="filtreSociete">
     <option value="">Toutes</option><option>Gleyzes</option><option>LPB</option>
@@ -518,7 +527,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
         <button id="rechargerPaie">↻ Relire le fichier</button><a id="lienPaie" target="_blank" rel="noopener" class="note"></a><span class="msg" id="msgPaie"></span></div>
       <div class="depot" id="zonePaie">📄 Glissez ici le PDF des relevés d'activité SOLID (scan de tous les chauffeurs), ou cliquez pour le choisir
         <input type="file" id="choixPaie" accept="application/pdf,image/*" multiple hidden></div>
-      <div id="ongletPaieInfo" class="note" style="margin:6px 0"></div><div id="etatPaie" class="note" style="margin:6px 0"></div>
+      <div id="ongletPaieInfo" class="note" style="margin:6px 0"></div><div id="progresPaie"></div><div id="etatPaie" class="note" style="margin:6px 0"></div>
       <p class="note">Les chiffres lus sur les relevés (temps de service, nuit, repas, casse-croûte, repos compensateur) remplissent le tableau ;
         complétez avances, acomptes, absences et commentaires, puis enregistrez : l'onglet du mois du fichier PAIE est rempli (créé s'il n'existe pas).</p>
       <div class="tableau"><table id="tabPaie" class="serre saisie-paie"></table></div>
@@ -1611,50 +1620,95 @@ function appelServeur(fonction) {
     r[fonction].apply(r, args);
   });
 }
+var nbAutresDepots = 0;
+// Barre de progression : set(%, texte) ; ramper(de, à, secondes, texte) avance doucement pendant une attente du serveur ; fin(ok)
+function barreProgres(conteneur) {
+  var b = document.createElement('div'); b.innerHTML = '<div class="progres"><div></div></div><div class="progres-texte"></div>';
+  conteneur.appendChild(b);
+  var barre = b.querySelector('.progres'), rempli = barre.firstChild, lib = b.querySelector('.progres-texte'), minuteur = null, pct = 0;
+  var poser = function (x, t) { pct = Math.max(pct, Math.min(100, x)); rempli.style.width = pct.toFixed(0) + '%'; if (t !== undefined) lib.textContent = t + ' (' + pct.toFixed(0) + ' %)'; };
+  return {
+    set: function (x, t) { clearInterval(minuteur); poser(x, t); },
+    ramper: function (de, a, sec, t) {
+      clearInterval(minuteur); poser(de, t); var debut = Date.now();
+      minuteur = setInterval(function () { var f = 1 - Math.exp(-(Date.now() - debut) / 1000 / (sec / 2.5)); poser(de + (a - de) * f, t); }, 400);
+    },
+    fin: function (ok, t) { clearInterval(minuteur); pct = 0; poser(100, t || (ok ? 'Terminé' : 'Erreur')); barre.classList.add(ok ? 'fini' : 'echec'); if (ok) setTimeout(function () { b.remove(); }, 2500); }
+  };
+}
+// Verdict simple d'une préfac : vert si tout correspond, sinon la liste des tournées à vérifier et pourquoi
+function verdictPrefac(c, x) {
+  if (!c) return '<div class="verdict attention">⚠ Contrat ' + txt(x.contrat) + ' introuvable dans le contrôle de ' + txt(nomMois(x.mois)) + ' : le planning Inter de ce mois est-il rempli ?</div>';
+  var pb = (c.tours || []).filter(function (t) { return t.niveau !== 'ok'; });
+  var notesPb = (c.notes || []).filter(function (n) { return n.niveau === 'urgent' || n.niveau === 'a_prevoir'; });
+  var titre = 'Contrat ' + txt(c.contrat) + ' · ' + txt(nomMois(x.mois)) + ' · ' + (c.nbPrefac || 0) + ' tournées · ' + fmtEur2.format(c.total || 0) + ' HT';
+  if (!pb.length && !notesPb.length) return '<div class="verdict ok"><b>✓ Tout est bon</b> — ' + titre + '<div class="note">Tournées, km, calculs de la préfac et péages conformes au planning Inter.</div></div>';
+  var jm = function (d) { return String(d || '').slice(8, 10) + '/' + String(d || '').slice(5, 7); };
+  return '<div class="verdict attention"><b>⚠ Attention, à vérifier</b> — ' + titre + '<ul>' +
+    pb.map(function (t) {
+      return '<li><b>Tournée ' + txt(t.tourneePrefac || t.tourneePlanning || '?') + ' du ' + jm(t.date) + '</b>' + (t.chauffeur ? ' (' + txt(t.chauffeur) + ')' : '') + ' : ' + txt(t.probleme) +
+        (t.ou ? ' → <i>' + txt(t.ou.replace(/^Planning\s*:\s*/, 'sur le planning : ').replace(/^Préfac\s*:\s*/, '')) + '</i>' : '') + '</li>';
+    }).join('') + notesPb.map(function (n) { return '<li>' + txt(n.texte) + '</li>'; }).join('') + '</ul></div>';
+}
 var enAttenteVerif = {}, listeDepotCible = 'listeDepot';   // factures lues mais à vérifier avant enregistrement (scan, information manquante)
 function ligneDepot(id, nom) {
   var d = document.createElement('div'); d.className = 'fichier'; d.id = 'dep-' + id;
   d.innerHTML = '<span class="nom">' + txt(nom) + '</span><span class="msg">Lecture…</span>';
   document.getElementById(listeDepotCible).prepend(d);
+  d.progres = barreProgres(d);
   return d;
 }
 function etatDepot(el, html, classe) { var m = el.querySelector('.msg'); m.className = 'msg ' + (classe || ''); m.innerHTML = html; }
 function traiterFichiers(fichiers, cible) {
   listeDepotCible = cible || 'listeDepot';
   var liste = Array.prototype.slice.call(fichiers).filter(function (f) { return /\.pdf$/i.test(f.name) || f.type === 'application/pdf'; });
-  var suite = Promise.resolve();
+  var suite = Promise.resolve(); nbAutresDepots = 0;
   liste.forEach(function (fichier, k) {
     suite = suite.then(function () { return traiterFichier(fichier, Date.now() + '-' + k); });
   });
-  suite.then(function () { if (liste.length) charger(); });
+  // préfacs seules : déjà contrôlées et affichées, pas besoin de tout recharger
+  suite.then(function () { if (liste.length && (nbAutresDepots || prefacsDeposees.length)) charger(); });
 }
 function traiterFichier(fichier, id) {
-  var el = ligneDepot(id, fichier.name), buffer, b64, scan = false;
+  var el = ligneDepot(id, fichier.name), buffer, b64, scan = false, P = el.progres;
+  P.set(5, 'Ouverture du PDF…');
   return fichier.arrayBuffer().then(function (b) {
     buffer = b; b64 = base64Depuis(b);
     return lignesPdf(b.slice(0));
   }).then(function (r) {
     var texte = r.lignes.map(function (l) { return l.texte; }).join(' ');
+    P.set(25, 'PDF lu');
     if (/PROFORMA/i.test(texte) && /CONTRAT\s*:\s*\d{6}/i.test(texte)) {   // préfacture Intermarché (ENTA)
       var pf = analyserPrefac(r.lignes);
       etatDepot(el, 'Préfacture Intermarché ' + txt(pf.numero) + ' : enregistrement…');
+      etatDepot(el, 'Préfacture Intermarché ' + txt(pf.numero) + ' : enregistrement et contrôle avec le planning…');
+      P.ramper(30, 95, 45, 'Enregistrement, puis contrôle tournée par tournée avec le planning Inter…');
       return appelServeur('deposerPrefac', pf).then(function (x) {
-        etatDepot(el, '✓ Préfac ' + txt(x.numero) + ' · contrat ' + txt(x.contrat) + ' (' + txt(x.societe) + ') · ' + txt(nomMois(x.mois)) + ' · ' + x.tournees + ' tournées · ' +
-          (x.totalHT !== null ? fmtEur2.format(x.totalHT) + ' HT' : '') + ' <span class="resultat-prefac note">— contrôle en cours…</span>', 'ok');
-        prefacsDeposees.push({ el: el, mois: x.mois, societe: x.societe, contrat: String(x.contrat) });
-        return null;
+        P.fin(true, 'Contrôle terminé');
+        etatDepot(el, 'Préfac ' + txt(x.numero) + ' · contrat ' + txt(x.contrat) + ' (' + txt(x.societe) + ') · ' + txt(nomMois(x.mois)) + ' · ' + x.tournees + ' tournées' +
+          (x.totalHT !== null ? ' · ' + fmtEur2.format(x.totalHT) + ' HT' : ''), 'ok');
+        if (x.moisControle) {   // verdict tout de suite, et la liste du dessous mise à jour pour ce mois
+          D.PREFACS = D.PREFACS || {}; D.PREFACS[x.mois] = x.moisControle;
+          var c = x.moisControle.filter(function (y) { return String(y.contrat) === String(x.contrat) && y.societe === x.societe && !y.sansPrefac; })[0];
+          var v = document.createElement('div'); v.innerHTML = verdictPrefac(c, x); el.appendChild(v.firstChild);
+          if (ongletActif() === 'prefacs') rendrePrefacs();
+        } else prefacsDeposees.push({ el: el, mois: x.mois, societe: x.societe, contrat: String(x.contrat) });
+        return 'prefac';
       });
     }
     if (texte.replace(/\s/g, '').length > 80) return analyserFacture(r.lignes, r.largeur);
     scan = true;
     etatDepot(el, 'Scan sans texte : lecture par Google Drive…');
+    P.ramper(30, 80, 30, 'Lecture du scan par Google Drive…');
     return appelServeur('lireScanFacture', b64, fichier.name).then(function (t) { return analyserFacture(lignesTexte(t), 600); });
   }).then(function (f) {
-    if (!f) return;   // préfacture déjà enregistrée
+    if (!f || f === 'prefac') return f;   // préfacture déjà enregistrée et contrôlée
+    nbAutresDepots++;
     if (scan) f.avertissements.unshift('Facture scannée : vérifiez la lecture');
-    if (f.avertissements.length) { enAttenteVerif[id] = { f: f, b64: b64, nom: fichier.name }; afficherVerif(id); return; }
-    return enregistrerFacture(id, f, b64, fichier.name);
-  }).catch(function (e) { etatDepot(el, '⚠ ' + txt(e.message), 'err'); });
+    if (f.avertissements.length) { P.fin(true, 'Lu : à vérifier ci-dessous'); enAttenteVerif[id] = { f: f, b64: b64, nom: fichier.name }; afficherVerif(id); return; }
+    P.ramper(85, 98, 15, 'Enregistrement de la facture…');
+    return enregistrerFacture(id, f, b64, fichier.name).then(function () { P.fin(true); });
+  }).catch(function (e) { P.fin(false, 'Erreur'); etatDepot(el, '⚠ ' + txt(e.message), 'err'); });
 }
 function resumeFacture(f) {
   var ht = f.lignes.filter(function (l) { return l.nature !== 'INDEXATION'; }).reduce(function (t, l) { return t + (l.montant || 0); }, 0);
@@ -2806,25 +2860,31 @@ function lireSimulationPaie(wb) {
   };
   brancher('zonePaie', 'choixPaie', function (fichiers) {
     var etat = document.getElementById('etatPaie'), textes = [], rel = [];
+    var zoneP = document.getElementById('progresPaie'); zoneP.innerHTML = ''; var PP = barreProgres(zoneP), nbF = fichiers.length;
+    PP.set(3, 'Préparation des relevés…');
     var connus = PAIE.lignes.concat((PAIE.data || {}).salaries || []).filter(function (x) { return x.nom && x.nom !== '?'; });
     (PAIE.data && PAIE.data.onglets || []).forEach(function (o) { o.lignes.forEach(function (l) { connus.push(l); }); });
     var ocr = function (b64, nom, mime) { return appelServeur('lireScanFacture', b64, nom, mime); };
     var suite = Promise.resolve();
     fichiers.forEach(function (f, k) {
       suite = suite.then(function () { return f.arrayBuffer(); }).then(function (b) {
-        var info = function (t) { etat.className = 'note'; etat.textContent = 'Lecture par Google Drive — fichier ' + (k + 1) + ' / ' + fichiers.length + ' (' + f.name + ') : ' + t; };
+        var info = function (t, part) {   // part : avancement dans ce fichier (0 à 1)
+          etat.className = 'note'; etat.textContent = 'Lecture par Google Drive — fichier ' + (k + 1) + ' / ' + fichiers.length + ' (' + f.name + ') : ' + t;
+          var de = 5 + 90 * (k + (part || 0)) / nbF, a = 5 + 90 * (k + Math.min(1, (part || 0) + 0.9 / nbF)) / nbF;
+          PP.ramper(de, Math.min(a, 5 + 90 * (k + 1) / nbF), 20, t);
+        };
         var entier = function () { info('fichier entier…'); return ocr(base64Depuis(b), f.name, f.type || 'application/pdf').then(function (t) { textes.push(t); rel = rel.concat(lireRelevesSolid(t, connus)); }); };
         if (!/pdf/i.test(f.type || f.name)) return entier();
         // PDF : chaque page lue à part (un relevé par page), et le nom en haut à droite relu seul s'il n'a pas été trouvé
         return pagesEnImages(b).then(function (pages) {
           var s2 = Promise.resolve();
           pages.forEach(function (pg) {
-            s2 = s2.then(function () { info('page ' + pg.n + ' / ' + pages.length + '…'); return ocr(pg.page, f.name + ' p' + pg.n + '.jpg', 'image/jpeg'); }).then(function (t) {
+            s2 = s2.then(function () { info('page ' + pg.n + ' / ' + pages.length + '…', (pg.n - 1) / pages.length); return ocr(pg.page, f.name + ' p' + pg.n + '.jpg', 'image/jpeg'); }).then(function (t) {
               textes.push('--- page ' + pg.n + ' ---\n' + t);
               var r = lireRelevesSolid(t, connus);
               if (!r.length) return;
               if (r[0].nom) { rel.push(r[0]); return; }
-              info('page ' + pg.n + ' : lecture du nom…');
+              info('page ' + pg.n + ' : lecture du nom…', (pg.n - 0.5) / pages.length);
               return ocr(pg.entete, f.name + ' nom p' + pg.n + '.png', 'image/png').then(function (tn) {
                 textes.push('(nom lu : ' + String(tn).trim() + ')');
                 var qui = trouverSalarie(tn, connus);
@@ -2839,6 +2899,7 @@ function lireSimulationPaie(wb) {
       });
     });
     suite.then(function () { return textes.join('\n'); }).then(function (texte) {
+      PP.fin(!!rel.length, rel.length ? 'Relevés lus' : 'Aucun relevé reconnu');
       if (!rel.length) {
         etat.className = 'msg err';
         etat.innerHTML = 'Aucun relevé SOLID reconnu (il faut la page « Relevé mensuel d\'activité » avec le « Total temps de service »). ' +
@@ -2864,7 +2925,7 @@ function lireSimulationPaie(wb) {
       afficherPaie();
       etat.className = 'msg ok'; etat.innerHTML = '✓ ' + rel.length + ' relevé(s) lu(s) — ' + txt(notes.join(' · ')) + '. Cases vertes = lues sur le relevé : vérifiez-les avant d\'enregistrer.' +
         '<details><summary class="note">Texte lu par Google Drive (à envoyer à Claude en cas d\'erreur)</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto">' + txt(String(texte).slice(0, 12000)) + '</pre></details>';
-    }).catch(function (e) { etat.className = 'msg err'; etat.textContent = e.message; });
+    }).catch(function (e) { PP.fin(false, 'Erreur'); etat.className = 'msg err'; etat.textContent = e.message; });
   });
   brancher('zoneSimPaie', 'choixSimPaie', function (f) {
     var m = document.getElementById('resumeParamsPaie'); m.textContent = '· lecture…';

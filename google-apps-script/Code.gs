@@ -2053,7 +2053,10 @@ function deposerPrefac(pf) {
   } finally {
     verrou.releaseLock();
   }
-  return { numero: pf.numero, mois: mois, contrat: pf.contrat, societe: soc, tournees: (pf.tournees || []).length, totalHT: nombre_(pf.totalHT, null) };
+  // contrôle tout de suite avec le planning Inter : le site affiche le verdict sans tout recharger
+  var controle = null;
+  try { controle = controlePrefacs_Calcul_(classeur_(), minuit_(new Date())).mois[mois] || []; } catch (e) { controle = null; }
+  return { numero: pf.numero, mois: mois, contrat: pf.contrat, societe: soc, tournees: (pf.tournees || []).length, totalHT: nombre_(pf.totalHT, null), moisControle: controle };
 }
 
 function supprimerPrefac(numero) {
