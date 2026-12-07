@@ -279,7 +279,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
 </head>
 <body>
 <header>
-  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v07/12-peages1</span></div></div></div>
+  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v07/12-prefac2</span></div></div></div>
   <label class="maj" for="filtreSociete">Société</label>
   <select id="filtreSociete">
     <option value="">Toutes</option><option>Gleyzes</option><option>LPB</option>
@@ -1670,37 +1670,50 @@ function traiterFichiers(fichiers, cible) {
   suite.then(function () { if (liste.length && (nbAutresDepots || prefacsDeposees.length)) charger(); });
 }
 function traiterFichier(fichier, id) {
-  var el = ligneDepot(id, fichier.name), buffer, b64, scan = false, P = el.progres;
+  var el = ligneDepot(id, fichier.name), buffer, b64, scan = false, P = el.progres, zonePrefac = listeDepotCible === 'listePrefacs';
   P.set(5, 'Ouverture du PDF…');
+  // préfacture lue (PDF d'origine ou scan) : enregistrée puis contrôlée avec le planning, verdict affiché sous le fichier
+  var deposerPf = function (pf) {
+    etatDepot(el, 'Préfacture Intermarché ' + txt(pf.numero) + ' : enregistrement et contrôle avec le planning…');
+    P.ramper(Math.max(30, 0), 95, 45, 'Enregistrement, puis contrôle tournée par tournée avec le planning Inter…');
+    return appelServeur('deposerPrefac', pf).then(function (x) {
+      P.fin(true, 'Contrôle terminé');
+      etatDepot(el, 'Préfac ' + txt(x.numero) + ' · contrat ' + txt(x.contrat) + ' (' + txt(x.societe) + ') · ' + txt(nomMois(x.mois)) + ' · ' + x.tournees + ' tournées' +
+        (x.totalHT !== null ? ' · ' + fmtEur2.format(x.totalHT) + ' HT' : '') + (scan ? ' · lue sur le scan' : ''), 'ok');
+      if (x.moisControle) {   // verdict tout de suite, et la liste du dessous mise à jour pour ce mois
+        D.PREFACS = D.PREFACS || {}; D.PREFACS[x.mois] = x.moisControle;
+        var c = x.moisControle.filter(function (y) { return String(y.contrat) === String(x.contrat) && y.societe === x.societe && !y.sansPrefac; })[0];
+        var v = document.createElement('div'); v.innerHTML = verdictPrefac(c, x); el.appendChild(v.firstChild);
+        if (ongletActif() === 'prefacs') rendrePrefacs();
+      } else prefacsDeposees.push({ el: el, mois: x.mois, societe: x.societe, contrat: String(x.contrat) });
+      return 'prefac';
+    });
+  };
+  var estPrefac = function (texte) { return /PRO\s*-?\s*FORMA/i.test(texte) && /CONTRAT\s*:?\s*\d{6}/i.test(texte); };
+  var pasPrefac = function (texteLu) {   // dans l'onglet des préfacs : jamais le formulaire de facture
+    var e = new Error('Ce fichier n\'est pas reconnu comme une préfacture Intermarché (« PROFORMA » et « CONTRAT : … » introuvables).');
+    e.texteLu = texteLu; throw e;
+  };
   return fichier.arrayBuffer().then(function (b) {
     buffer = b; b64 = base64Depuis(b);
     return lignesPdf(b.slice(0));
   }).then(function (r) {
     var texte = r.lignes.map(function (l) { return l.texte; }).join(' ');
     P.set(25, 'PDF lu');
-    if (/PROFORMA/i.test(texte) && /CONTRAT\s*:\s*\d{6}/i.test(texte)) {   // préfacture Intermarché (ENTA)
-      var pf = analyserPrefac(r.lignes);
-      etatDepot(el, 'Préfacture Intermarché ' + txt(pf.numero) + ' : enregistrement…');
-      etatDepot(el, 'Préfacture Intermarché ' + txt(pf.numero) + ' : enregistrement et contrôle avec le planning…');
-      P.ramper(30, 95, 45, 'Enregistrement, puis contrôle tournée par tournée avec le planning Inter…');
-      return appelServeur('deposerPrefac', pf).then(function (x) {
-        P.fin(true, 'Contrôle terminé');
-        etatDepot(el, 'Préfac ' + txt(x.numero) + ' · contrat ' + txt(x.contrat) + ' (' + txt(x.societe) + ') · ' + txt(nomMois(x.mois)) + ' · ' + x.tournees + ' tournées' +
-          (x.totalHT !== null ? ' · ' + fmtEur2.format(x.totalHT) + ' HT' : ''), 'ok');
-        if (x.moisControle) {   // verdict tout de suite, et la liste du dessous mise à jour pour ce mois
-          D.PREFACS = D.PREFACS || {}; D.PREFACS[x.mois] = x.moisControle;
-          var c = x.moisControle.filter(function (y) { return String(y.contrat) === String(x.contrat) && y.societe === x.societe && !y.sansPrefac; })[0];
-          var v = document.createElement('div'); v.innerHTML = verdictPrefac(c, x); el.appendChild(v.firstChild);
-          if (ongletActif() === 'prefacs') rendrePrefacs();
-        } else prefacsDeposees.push({ el: el, mois: x.mois, societe: x.societe, contrat: String(x.contrat) });
-        return 'prefac';
-      });
-    }
-    if (texte.replace(/\s/g, '').length > 80) return analyserFacture(r.lignes, r.largeur);
+    if (estPrefac(texte)) return deposerPf(analyserPrefac(r.lignes));   // préfacture Intermarché (ENTA), PDF d'origine
+    if (texte.replace(/\s/g, '').length > 80) { if (zonePrefac) pasPrefac(texte); return analyserFacture(r.lignes, r.largeur); }
     scan = true;
     etatDepot(el, 'Scan sans texte : lecture par Google Drive…');
-    P.ramper(30, 80, 30, 'Lecture du scan par Google Drive…');
-    return appelServeur('lireScanFacture', b64, fichier.name).then(function (t) { return analyserFacture(lignesTexte(t), 600); });
+    P.ramper(25, 60, 30, 'PDF scanné : lecture par Google Drive…');
+    return appelServeur('lireScanFacture', b64, fichier.name).then(function (t) {
+      if (estPrefac(t)) {
+        var pf = analyserPrefac(lignesTexte(t));
+        if (!pf.tournees.length) { var e = new Error('Préfacture scannée : numéro et contrat lus, mais pas le détail des tournées. Déposez plutôt le PDF d\'origine (téléchargé depuis le site Intermarché), le scan est trop flou pour le contrôle.'); e.texteLu = t; throw e; }
+        return deposerPf(pf);
+      }
+      if (zonePrefac) pasPrefac(t);
+      return analyserFacture(lignesTexte(t), 600);
+    });
   }).then(function (f) {
     if (!f || f === 'prefac') return f;   // préfacture déjà enregistrée et contrôlée
     nbAutresDepots++;
@@ -1708,7 +1721,10 @@ function traiterFichier(fichier, id) {
     if (f.avertissements.length) { P.fin(true, 'Lu : à vérifier ci-dessous'); enAttenteVerif[id] = { f: f, b64: b64, nom: fichier.name }; afficherVerif(id); return; }
     P.ramper(85, 98, 15, 'Enregistrement de la facture…');
     return enregistrerFacture(id, f, b64, fichier.name).then(function () { P.fin(true); });
-  }).catch(function (e) { P.fin(false, 'Erreur'); etatDepot(el, '⚠ ' + txt(e.message), 'err'); });
+  }).catch(function (e) {
+    P.fin(false, 'Erreur');
+    etatDepot(el, '⚠ ' + txt(e.message) + (e.texteLu ? '<details><summary class="note">Texte lu (à envoyer à Claude)</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto">' + txt(String(e.texteLu).slice(0, 6000)) + '</pre></details>' : ''), 'err');
+  });
 }
 function resumeFacture(f) {
   var ht = f.lignes.filter(function (l) { return l.nature !== 'INDEXATION'; }).reduce(function (t, l) { return t + (l.montant || 0); }, 0);
@@ -3006,8 +3022,8 @@ function analyserPrefac(lignes) {
   var t = lignes.map(function (l) { return String(l.texte); }), u = t.map(function (x) { return sansAccents(x).replace(/\s+/g, ' ').trim(); });
   var tout = u.join('\n'), m, pf = { lignes: [], tournees: [] };
   if ((m = tout.match(/(\d{2})\/(\d{2})\/(\d{4}) PROFORMA (\d{6,})/))) { pf.date = m[3] + '-' + m[2] + '-' + m[1]; pf.numero = m[4]; }
-  else if ((m = tout.match(/PROFORMA\s+(\d{6,})/))) pf.numero = m[1];
-  if ((m = tout.match(/CONTRAT\s*:\s*(\d{6})\s*([^\n]*)/))) { pf.contrat = m[1]; pf.societe = m[2].trim(); }
+  else if ((m = tout.match(/PRO\s*-?\s*FORMA\D{0,12}(\d{6,})/))) pf.numero = m[1];
+  if ((m = tout.match(/CONTRAT\s*:?\s*(\d{6})\s*([^\n]*)/))) { pf.contrat = m[1]; pf.societe = m[2].trim(); }
   if (!pf.societe) pf.societe = /LPB/.test(tout) ? 'LPB' : 'Gleyzes';
   var mt = tout.match(/MONTANT TOTAL HT[^\n]*\n\s*([\d  ]+,\d{2})/);
   pf.totalHT = mt ? nombreFr(mt[1]) : null;
@@ -3022,7 +3038,7 @@ function analyserPrefac(lignes) {
   // Détail : « 01/09/2026  1557087  570  KM », livraisons « Liv - 3510 - ITM VILLENEUVE LOUBET » du même bloc (Enl … Rep)
   var bloc = [], courante = null;
   u.forEach(function (x) {
-    var tm = x.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{6,8})\b.*?(\d+)\s+KM$/);
+    var tm = x.match(/^(\d{2})\s*\/\s*(\d{2})\s*\/\s*(\d{4})\s+(\d{6,8})\b.*?(\d+)\s*K\s*M\b/);
     var liv = x.match(/^LIV\s*-\s*\d+\s*-\s*(.+)$/);
     if (liv) { var nomLiv = liv[1].replace(/^ITM\s+/, '').replace(/^\d+\s+/, '').trim(); if (bloc.indexOf(nomLiv) < 0) bloc.push(nomLiv); }
     if (tm) { courante = { date: tm[3] + '-' + tm[2] + '-' + tm[1], tournee: tm[4], km: +tm[5], livraisons: '' }; pf.tournees.push(courante); }
