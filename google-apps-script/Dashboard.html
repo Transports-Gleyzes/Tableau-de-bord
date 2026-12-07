@@ -279,7 +279,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
 </head>
 <body>
 <header>
-  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v07/12-prefac1</span></div></div></div>
+  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v07/12-peages1</span></div></div></div>
   <label class="maj" for="filtreSociete">Société</label>
   <select id="filtreSociete">
     <option value="">Toutes</option><option>Gleyzes</option><option>LPB</option>
@@ -2213,8 +2213,7 @@ function chargerExcelJS() {
 var EXCELJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
 /**
  * Fichier Excel « PEAGES <MOIS> <ANNÉE> <SOCIÉTÉ>.xlsx » : un onglet par quinzaine (colonnes du relevé du fournisseur, contrat fusionné
- * par tournée, total par badge), mis en couleurs (titres, séparation entre camions, lignes « Total badge »), plus un onglet
- * « PÉAGES & CONTRATS » : total des péages par contrat sur les deux quinzaines.
+ * par tournée, total par badge), mis en couleurs (titres, séparation entre camions, lignes « Total badge »).
  */
 function telechargerPeages(M, soc) {
   var msg = document.getElementById('msgPeages'); msg.className = 'msg'; msg.textContent = 'Préparation…';
@@ -2230,7 +2229,6 @@ function telechargerPeages(M, soc) {
     var fin = { style: 'thin', color: { argb: LIGNE } }, epais = { style: 'medium', color: { argb: NAVY } };
     var EUR = '#,##0.00 "€"';
     var d = function (iso) { if (!iso) return null; var x = String(iso).split('-'); return new Date(Date.UTC(+x[0], +x[1] - 1, +x[2])); };
-    var parContrat = {}, ordreC = [];
     plan.forEach(function (p) {
       var ws = wb.addWorksheet(('PEAGES ' + (p.q === 1 ? 'PREMIERE' : 'DEUXIEME') + ' QUINZAINE ' + nomM).slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] });
       var entetes = COLS_PEAGES.concat(avecComs ? ['COMMENTAIRE'] : []), nc = entetes.length;
@@ -2241,14 +2239,11 @@ function telechargerPeages(M, soc) {
       p.camions.forEach(function (c, ic) {
         var teinte = ic % 2 ? BLEU : BLANC, debut = ws.rowCount + 1;
         c.blocs.forEach(function (b) {
-          var r0 = ws.rowCount + 1, rembourse = b.lignes[0][15] !== 'NON';
-          var kc = b.contrat || 'À COMPLÉTER';
-          if (!parContrat[kc]) { parContrat[kc] = { contrat: kc, q1: 0, q2: 0, ttc: 0, rembourse: rembourse && !!b.contrat }; ordreC.push(kc); }
+          var r0 = ws.rowCount + 1;
           b.lignes.forEach(function (l, k) {
             var non = l[15] === 'NON';
             var r = ws.addRow(['Trajet brut facturé/without discounts currently invoiced', c.immat, d(l[2]), l[3], l[4] || 'Entrée/sortie ouverte', l[5], d(l[6]), l[7], l[8], l[9], l[10], l[11],
               non ? null : l[12], non ? null : l[13], k ? null : (/^\d+$/.test(b.contrat) ? +b.contrat : b.contrat || null)]);
-            if (!non) { parContrat[kc]['q' + p.q] += l[12] || 0; parContrat[kc].ttc += l[13] || 0; }
             r.eachCell({ includeEmpty: true }, function (cell, n) {
               if (n > 15) return;
               cell.fill = fond(teinte); cell.border = { left: fin, right: fin, bottom: fin, top: r.number === debut ? epais : fin };
@@ -2278,34 +2273,6 @@ function telechargerPeages(M, soc) {
       tq.eachCell({ includeEmpty: true }, function (cell, n) { if (n > 15) return; cell.fill = fond(NAVY); cell.font = { bold: true, color: { argb: BLANC }, size: 11 }; });
       tq.getCell(13).numFmt = EUR; tq.getCell(14).numFmt = EUR; tq.height = 22;
     });
-    // 3e onglet : total des péages par contrat (1re + 2e quinzaine)
-    var wc = wb.addWorksheet('PÉAGES & CONTRATS');
-    wc.columns = [{ width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 16 }];
-    wc.mergeCells('A1:F1');
-    var titre = wc.getCell('A1'); titre.value = 'PÉAGES & CONTRATS — ' + nomM + ' ' + M.slice(0, 4) + (soc ? ' — ' + soc.toUpperCase() : '');
-    titre.font = { bold: true, size: 14, color: { argb: BLANC } }; titre.fill = fond(NAVY); titre.alignment = { horizontal: 'center', vertical: 'middle' }; wc.getRow(1).height = 28;
-    wc.addRow([]);
-    var he = wc.addRow(['CONTRAT', '1re QUINZAINE HT', '2e QUINZAINE HT', 'TOTAL HT', 'TOTAL TTC', 'REMBOURSÉ']); he.height = 22;
-    he.eachCell(function (c) { c.font = { bold: true, color: { argb: BLANC } }; c.fill = fond('FF2F5597'); c.alignment = { horizontal: 'center', vertical: 'middle' }; c.border = { top: fin, left: fin, bottom: fin, right: fin }; });
-    var premier = wc.rowCount + 1;
-    ordreC.sort(function (a, b) { return (parContrat[b].rembourse - parContrat[a].rembourse) || a.localeCompare(b); }).forEach(function (k, i) {
-      var x = parContrat[k], n = wc.rowCount + 1;
-      var r2 = function (v) { return Math.round(v * 100) / 100; };
-      var r = wc.addRow([/^\d+$/.test(k) ? +k : k, x.rembourse ? r2(x.q1) : null, x.rembourse ? r2(x.q2) : null, { formula: 'B' + n + '+C' + n, result: x.rembourse ? r2(x.q1 + x.q2) : 0 }, x.rembourse ? r2(x.ttc) : null,
-        x.rembourse ? 'OUI' : (k === 'À COMPLÉTER' ? 'contrat à compléter' : 'NON')]);
-      r.eachCell({ includeEmpty: true }, function (c, col) {
-        c.border = { top: fin, left: fin, bottom: fin, right: fin }; c.fill = fond(k === 'À COMPLÉTER' ? ROUGE : i % 2 ? BLEU : BLANC);
-        if (col >= 2 && col <= 5) c.numFmt = EUR; if (col === 1 || col === 6) c.alignment = { horizontal: 'center' };
-        if (!x.rembourse) c.font = { color: { argb: GRIS }, italic: true };
-      });
-      r.getCell(1).font = { bold: true };
-    });
-    var der = wc.rowCount;
-    var tt = wc.addRow(['TOTAL', { formula: 'SUM(B' + premier + ':B' + der + ')' }, { formula: 'SUM(C' + premier + ':C' + der + ')' }, { formula: 'SUM(D' + premier + ':D' + der + ')' }, { formula: 'SUM(E' + premier + ':E' + der + ')' }, '']);
-    tt.eachCell({ includeEmpty: true }, function (c, col) { c.fill = fond(JAUNE); c.font = { bold: true, size: 12 }; c.border = { top: epais, bottom: epais, left: fin, right: fin }; if (col >= 2 && col <= 5) c.numFmt = EUR; });
-    tt.getCell(1).alignment = { horizontal: 'center' };
-    wc.addRow([]);
-    wc.addRow(['Contrats 7531… : péages remboursés. Contrats 7539… : non remboursés (montants non comptés).']).getCell(1).font = { italic: true, size: 9, color: { argb: GRIS } };
     var nomF = 'PEAGES ' + nomM + ' ' + M.slice(0, 4) + (soc ? ' ' + soc.toUpperCase() : '') + '.xlsx';
     return wb.xlsx.writeBuffer().then(function (buf) {
       var a = document.createElement('a'), url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
