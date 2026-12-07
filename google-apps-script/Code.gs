@@ -262,6 +262,9 @@ function getDonnees(force) {
   return d;
 }
 
+/** Après un dépôt ou une modification depuis le site : la prochaine ouverture relit tout. */
+function invaliderCache_() { try { CacheService.getScriptCache().remove('DONNEES_NB'); } catch (e) { /* rien */ } }
+
 /** Déclencheur toutes les heures : données recalculées d'avance (de 6 h à 20 h seulement). */
 function rafraichirCacheDonnees() {
   var h = +Utilities.formatDate(new Date(), FUSEAU, 'H');
@@ -504,6 +507,7 @@ function dossierFactures_(mois) {
  * Une facture déjà déposée (même numéro) est remplacée.
  */
 function deposerFacture(f, pdfBase64, nomFichier) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (!f || !/^[A-Z]{1,3}\d{4,}$/.test(String(f.numero || ''))) throw new Error('Numéro de facture illisible');
   if (!/^\d{4}-\d{2}$/.test(String(f.mois || ''))) throw new Error('Mois de la facture illisible');
   if (!Array.isArray(f.lignes) || !f.lignes.length) throw new Error('Aucune ligne lue sur la facture ' + f.numero);
@@ -882,6 +886,7 @@ function controleFactures_Calcul_(ss, jour0) {
 
 /** Depuis le site : action 'payee' (Statut + Date_Paiement) ou 'relancee' (Derniere_Relance = aujourd'hui). */
 function majFacture(numero, action) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (action !== 'payee' && action !== 'relancee') throw new Error('Action inconnue : ' + action);
   var sh = classeur_().getSheetByName('FACTURES');
   var verrou = LockService.getScriptLock();
@@ -1106,6 +1111,7 @@ function infosFactureTD_(ss) {
 
 /** Depuis le site : coordonnées du client TD (rangées dans PARAMETRES). */
 function enregistrerClientTD(client, ref) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var c = String(client || '').split(/\s*\/\s*|\n/).map(function (x) { return x.trim(); }).filter(String).join(' / ');
   majParametre_('CLIENT_TD', c.replace(/^[=+\-@]/, ''), 'Facture TD : nom et adresse du client (lignes séparées par « / »)');
   majParametre_('REF_CLIENT_TD', String(ref || '').trim().replace(/^[=+\-@]/, ''), 'Facture TD : référence client');
@@ -1114,6 +1120,7 @@ function enregistrerClientTD(client, ref) {
 
 /** Depuis le site : prépare la facture TD de la quinzaine. */
 function genererFactureTD(periode, numero) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var P = periodeTD_(periode), ss = classeur_(), prm = lireParametres_(ss);
   numero = String(numero || '').trim().toUpperCase().replace(/\s+/g, '');
   if (/^\d{4,}$/.test(numero)) numero = 'FA' + numero;
@@ -1489,6 +1496,7 @@ function tourneesParCamion_(ss) {
  * les camions sans aucune tournée Inter sur le relevé (carburant…) sont écartés. Le planning des péages est affiché sur le site (téléchargeable en Excel).
  */
 function deposerPeages(r) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (!r || !Array.isArray(r.lignes) || !r.lignes.length) throw new Error('Aucun trajet lu dans le relevé');
   var soc = societeReleve_(r.societe);
   if (!soc) throw new Error('Indiquez si ce relevé est celui de GLEYZES ou de LPB');
@@ -1554,6 +1562,7 @@ function reglesPeages_(ss) {
 
 /** Depuis le site : remplace toutes les règles, puis recalcule les mois de péages déjà déposés. */
 function enregistrerReglesPeages(liste) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (!Array.isArray(liste)) throw new Error('Données invalides');
   var propre = function (x) { return String(x === undefined || x === null ? '' : x).replace(/^[=+\-@]/, "'$&").slice(0, 500); };
   var ss = classeur_(), tous = peages_(ss), connus = {}, corriges = [];
@@ -1754,6 +1763,7 @@ function societePeagesReleve(facture, societe) {
 
 /** Depuis le site : met un badge dans le fichier du mois (garder = true) ou l'en retire ; mémorisé pour les relevés suivants de la société. */
 function garderBadgePeages(mois, badge, garder) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var b = plaque_(badge), ss = classeur_(), sh = ss.getSheetByName('PEAGES'); if (!sh || sh.getLastRow() < 2) throw new Error('Aucun péage enregistré');
   sh.getRange(1, 1, 1, FEUILLES.PEAGES.length).setValues([FEUILLES.PEAGES]);
   var v = sh.getRange(1, 1, sh.getLastRow(), FEUILLES.PEAGES.length).getValues(), e = v[0];
@@ -1775,6 +1785,7 @@ function garderBadgePeages(mois, badge, garder) {
 
 /** Depuis le site : supprime un relevé déposé (toutes ses lignes), puis recalcule le mois. */
 function supprimerRelevePeages(facture) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var ss = classeur_(), sh = ss.getSheetByName('PEAGES'); if (!sh || sh.getLastRow() < 2) throw new Error('Aucun péage enregistré');
   var verrou = LockService.getScriptLock(); verrou.waitLock(15000);
   var mois = '';
@@ -1941,6 +1952,7 @@ function badgesMois_(ss) {
 
 /** Depuis le site : marque le planning des péages d'un mois comme envoyé à Intermarché (ou annule). */
 function marquerPeagesEnvoyes(mois, envoye, societe) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var soc = societeReleve_(societe), pr = PropertiesService.getScriptProperties(), k = 'PEAGES_ENVOYE_' + mois + (soc ? '_' + soc.toUpperCase() : '');
   if (envoye) pr.setProperty(k, Utilities.formatDate(new Date(), FUSEAU, 'yyyy-MM-dd')); else pr.deleteProperty(k);
   return true;
@@ -2011,6 +2023,7 @@ function alertesPeages_(ss, jour0) {
  *        tournees: [{ date (AAAA-MM-JJ), tournee, km, livraisons }] }. Une préfac redéposée remplace l'ancienne.
  */
 function deposerPrefac(pf) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (!pf || !/^\d{6,}$/.test(String(pf.numero || ''))) throw new Error('Numéro de préfacture illisible');
   if (!/^\d{6}$/.test(String(pf.contrat || ''))) throw new Error('N° de contrat illisible');
   var compte = {};
@@ -2044,6 +2057,7 @@ function deposerPrefac(pf) {
 }
 
 function supprimerPrefac(numero) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var sh = classeur_().getSheetByName('PREFACTURES'); if (!sh) return 0;
   var v = sh.getDataRange().getValues(), n = 0;
   for (var i = v.length - 1; i >= 1; i--) if (String(v[i][0]) === String(numero)) { sh.deleteRow(i + 1); n++; }
@@ -3889,6 +3903,7 @@ function indexationGasoil_(ss) {
 
 /** Depuis le site : liste de { mois: 'AAAA-MM', type, valeur } ; valeur vide = effacée. */
 function enregistrerIndexation(liste) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (!Array.isArray(liste)) throw new Error('Données invalides');
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
@@ -4025,6 +4040,7 @@ function lireSalariesPaie_(fic) {
 
 /** Depuis le site (import du fichier SIMULATION PAIE) : taux communs et taux de chaque salarié. */
 function enregistrerParamsPaie(soc, params, salaries) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   var fic = classeurPaie_(classeur_(), soc);
   if (params && typeof params === 'object') {
     var sh = fic.getSheetByName(PAIE_PARAMS_) || fic.insertSheet(PAIE_PARAMS_);
@@ -4048,6 +4064,7 @@ function nomSansDoubles_(s) { return cle_(s).replace(/[^A-Z]/g, '').replace(/(.)
 
 /** Depuis le site : enregistre le récap du mois (une ligne par salarié) dans l'onglet du mois, créé au besoin. */
 function enregistrerPaie(soc, onglet, mois, lignes) {
+  invaliderCache_();   // les données gardées en mémoire ne sont plus à jour
   if (!Array.isArray(lignes) || !lignes.length) throw new Error('Rien à enregistrer');
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
