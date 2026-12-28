@@ -130,6 +130,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Planning Carburant : recalculer les onglets CA', 'reparerCAPlanningManuel')
     .addItem('Créer les plannings de l\'année prochaine', 'creerPlanningsAnneeSuivanteManuel')
+    .addItem('Plannings de l\'année prochaine : tous les mois comme DECEMBRE', 'alignerPlanningsAnneeProchaine')
     .addItem('Planning Inter : mois suivants identiques au modèle (copie d\'essai)', 'alignerPlanningInterEssai')
     .addItem('Planning Inter : mois suivants identiques au modèle (vrai fichier)', 'alignerPlanningInterReel')
     .addToUi();
@@ -3216,7 +3217,7 @@ function nomMoisOnglet_(ext, mois, an) {
 }
 
 /** Aligne sur l'onglet modèle (ex. OCTOBRE 2026) tous les onglets mensuels qui le suivent dans l'année, et leurs onglets CA. */
-function alignerMoisSurModele_(ext, nomModele) {
+function alignerMoisSurModele_(ext, nomModele, tousLesMois) {
   var modele = ext.getSheetByName(nomModele); if (!modele) throw new Error('Onglet « ' + nomModele + ' » introuvable');
   var mm = moisOnglet_(nomModele), an = mm.an || new Date().getFullYear();
   var lc = modele.getLastColumn(), hM = modele.getRange(1, 1, 1, lc).getValues()[0];
@@ -3237,7 +3238,7 @@ function alignerMoisSurModele_(ext, nomModele) {
   var caModele = ext.getSheetByName('CA ' + nomModele), faits = [];
   ext.getSheets().forEach(function (T) {
     var mt = moisOnglet_(T.getName());
-    if (!mt || (mt.an && mt.an !== an) || mt.mois <= mm.mois || T.getSheetId() === modele.getSheetId()) return;
+    if (!mt || (mt.an && mt.an !== an) || (!tousLesMois && mt.mois <= mm.mois) || T.getSheetId() === modele.getSheetId()) return;
     var lr = Math.max(1, T.getLastRow()), lcT = Math.max(1, T.getLastColumn());
     var anc = T.getRange(1, 1, lr, lcT).getValues(), ancF = T.getRange(1, 1, lr, lcT).getFormulas(), hA = anc[0], plan = planAlignement_(hM, hA);
     var derniere = 1; for (r = anc.length - 1; r >= 1; r--) if (String(anc[r][0]).trim() || String(anc[r][2]).trim()) { derniere = r + 1; break; }
@@ -3272,10 +3273,15 @@ function alignerMoisSurModele_(ext, nomModele) {
       plan.extras.forEach(function (i, k) { T.getRange(2, lc + k + 1, nData, 1).setValues(anc.slice(1, derniere).map(function (l) { return [l[i]]; })); });
     }
     // 5. les formules qui vont chercher le mois précédent (KM d'une même livraison) pointent vers le mois précédent de cet onglet
-    var precCible = nomMoisOnglet_(ext, mt.mois - 1, an);
+    if (mt.mois === 1) {   // janvier : pas de mois précédent dans ce fichier, la recherche dans le mois d'avant est retirée de la formule KM
+      if (formuleKm && cKm >= 0 && nF > 0) {
+        var rgK = T.getRange(2, cKm + 1, nF, 1), fk = rgK.getFormulas();
+        if (fk.some(function (x) { return x[0]; })) rgK.setFormulas(fk.map(function (x) { return [String(x[0]).replace(/IFERROR\(LOOKUP\(2,1\/\(TRIM\('[^']+'!\$[A-Z]+\$\d+:\$[A-Z]+\$\d+\)=TRIM\([A-Z]+\d+\)\),'[^']+'!\$[A-Z]+\$\d+:\$[A-Z]+\$\d+\),""\)/g, '""')]; }));
+      }
+    } else { var precCible = nomMoisOnglet_(ext, mt.mois - 1, an);
     if (formuleKm && cLiv >= 0) plagesMoisPrecedent_(formuleKm, precModele, precCible, colonneLettre_(cLiv + 1), colonneLettre_(cKm + 1), 250).forEach(function (p) {
       T.createTextFinder(p[0]).matchFormulaText(true).replaceAllWith(p[1]);
-    });
+    }); }
     // 6. onglet « CA <MOIS> » : copie de l'onglet CA du modèle, mois remplacé
     var ca = ext.getSheetByName('CA ' + T.getName());
     if (caModele && ca) {
@@ -3309,6 +3315,26 @@ function alignerPlanningInter_(essai) {
     (faits.length ? 'Onglets mis comme « ' + nomModele + ' » :\n' + faits.join('\n') : 'Aucun mois après « ' + nomModele + ' » dans ce fichier.'));
 }
 function alignerPlanningInterEssai() { alignerPlanningInter_(true); }
+
+/** Menu : dans les plannings Inter et Carburant de l'année prochaine, tous les mois deviennent identiques à DECEMBRE
+ *  (colonnes, formules, couleurs, largeurs, listes, onglets CA). Les fichiers de l'année en cours ne sont pas touchés. */
+function alignerPlanningsAnneeProchaine() {
+  var ss = classeur_(), ui = SpreadsheetApp.getUi(), an = new Date().getFullYear() + 1, p = lireParametres_(ss), res = [];
+  if (ui.alert('Plannings ' + an + ' : tous les mois comme DECEMBRE ?', 'Dans les fichiers ' + an + ' (Inter et Carburant), chaque onglet mensuel prend exactement les colonnes, formules et mise en forme ' +
+    'de l\'onglet DECEMBRE ' + an + ' (lui-même copié de décembre ' + (an - 1) + '). Les saisies déjà faites sont gardées. Les plannings ' + (an - 1) + ' ne sont pas modifiés.', ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  SOURCES_PLANNING.forEach(function (src) {
+    var cle = src[0] + '_' + an;
+    if (!String(p[cle] || '').trim()) { res.push(src[1] + ' ' + an + ' : PARAMETRES > ' + cle + ' vide (lancez d\'abord « Créer les plannings de l\'année prochaine »)'); return; }
+    try {
+      var ext = classeurParam_(ss, cle);
+      var dec = ext.getSheets().filter(function (sh) { var m = moisOnglet_(sh.getName()); return m && m.mois === 12; })[0];
+      if (!dec) { res.push(src[1] + ' ' + an + ' : onglet DECEMBRE introuvable'); return; }
+      var faits = alignerMoisSurModele_(ext, dec.getName(), true);
+      res.push(src[1] + ' ' + an + ' : ' + faits.length + ' mois mis comme « ' + dec.getName() + ' »');
+    } catch (e) { res.push(src[1] + ' ' + an + ' : ' + e.message); }
+  });
+  ui.alert(res.join('\n\n'));
+}
 function alignerPlanningInterReel() {
   var ui = SpreadsheetApp.getUi();
   if (ui.alert('Modifier le vrai planning Inter ?', 'À faire seulement après avoir vérifié la copie d\'essai.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
