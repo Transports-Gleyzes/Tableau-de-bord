@@ -1337,6 +1337,10 @@ function genererFactureCarbu_(cfg) {
   // Livraisons du planning, par site (ordre des sites du modèle, puis les nouveaux)
   var livs = cfg.livraisons || livraisonsScaped_(ss, mois);
   if (!livs.length) throw new Error('Aucune livraison ' + (td ? 'THEVENIN DUCROT' : 'SCAPED') + ' au planning Carburant ' + (cfg.periode || 'en ' + nomMois_(mois)));
+  var sansLieu = livs.filter(function (l) { return !String(l.lieu || '').trim(); });
+  if (sansLieu.length && !td) throw new Error(sansLieu.length + ' livraison(s) SCAPED sans lieu de livraison lu au planning Carburant (' +
+    sansLieu.slice(0, 5).map(function (l) { return Utilities.formatDate(l.date, FUSEAU, 'dd/MM'); }).join(', ') + (sansLieu.length > 5 ? '…' : '') +
+    ') : vérifiez la colonne « LIEU DE LIVRAISON » de l\'onglet du mois (titre et cases remplies : ORGON, SALERNES, MALLEMORT…)');
   var avert = [], parSite = {}, ordre = Object.keys(infos);
   livs.forEach(function (l) {
     var k = cle_(l.lieu), connu = ordre.filter(function (o) { return memeLieu_(o, k); })[0] || k;
@@ -2849,7 +2853,11 @@ function plannings_(ss) {
         societeChauffeur: col(function (h) { return h.indexOf('SOCIETE') === 0; }),
         chauffeur: col(function (h) { return h.indexOf('CHAUFFEUR') === 0; }),
         client: col(function (h) { return h === 'CLIENT'; }),
-        lieu: col(function (h) { return h === 'LIEU DE LIVRAISON' || h === 'LIVRAISON'; }),
+        lieu: (function () {   // « LIEU DE LIVRAISON », « LIVRAISON », « LIEU », « DESTINATION »… (jamais la date ou le n° de livraison)
+          var k = col(function (h) { return h === 'LIEU DE LIVRAISON' || h === 'LIVRAISON'; });
+          if (k < 0) k = col(function (h) { return /LIVRAISON|DESTINATION|^LIEU\b|^SITE\b|^STATION/.test(h) && !/DATE|HEURE|^N\W|^NB|NOMBRE|CHARGEMENT|LITR|M3|PRIX/.test(h); });
+          return k;
+        })(),
         chargement: col(function (h) { return h === 'CHARGEMENT' || h.indexOf('LIEU DE CHARGEMENT') === 0; }),
         contrat: col(function (h) { return h.indexOf('CONTRAT MANQUANT') === 0; }),
         numContrat: col(function (h) { return /^N\W{0,3}\s*CONTRAT$/.test(h); }), tournee: col(function (h) { return /^N\W{0,3}\s*TOURNEE$/.test(h); }),
@@ -4130,4 +4138,20 @@ function reporterCumulPaie(soc, nom, cumul, mois) {
   if (!x) throw new Error(nom + ' : absent de l\'onglet ' + PAIE_SALARIES_);
   x.cumulHS = Number(cumul); x.cumulMois = mois;
   return enregistrerParamsPaie(soc, null, [x]);
+}
+
+/** À lancer depuis l'éditeur si une facture SCAPED / TD n'a pas les lieux : le journal montre, onglet par onglet, les titres de colonnes du planning Carburant. */
+function diagnosticPlanningCarburant() {
+  classeursPlanning_(classeur_(), 'ID_PLANNING_CARBURANT').forEach(function (ext) {
+    ext.getSheets().forEach(function (sh) {
+      if (sh.getLastRow() < 2) return;
+      var v = sh.getRange(1, 1, Math.min(6, sh.getLastRow()), sh.getLastColumn()).getValues();
+      for (var i = 0; i < v.length; i++) {
+        var h = v[i].map(cle_);
+        if (h.some(function (x) { return x.indexOf('CHAUFFEUR') === 0; })) { console.log(ext.getName() + ' > ' + sh.getName() + ' (ligne ' + (i + 1) + ') : ' + h.map(function (x, k) { return colonneLettre_(k + 1) + '=' + x; }).filter(function (x) { return !/=$/.test(x); }).join(' | ')); break; }
+      }
+    });
+  });
+  var l = plannings_(classeur_()).filter(function (x) { return x.activite === 'Carburant' && /SCAPED/.test(cle_(x.client)); }).slice(-5);
+  console.log('5 dernières livraisons SCAPED lues : ' + l.map(function (x) { return Utilities.formatDate(x.date, FUSEAU, 'dd/MM') + ' lieu « ' + x.lieu + ' » prix ' + x.prix; }).join(' · '));
 }
