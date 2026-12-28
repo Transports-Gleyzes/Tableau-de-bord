@@ -80,6 +80,7 @@ var PARAMETRES_DEFAUT = [
   ['ID_PLANNING_INTER_2027', '', 'Lien du Google Sheet « Planning Inter (ITM) 2027 » (lu en plus de ID_PLANNING_INTER)'],
   ['ID_PLANNING_CARBURANT_2027', '', 'Lien du Google Sheet « Planning Carburant 2027 » (lu en plus de ID_PLANNING_CARBURANT)'],
   ['ID_LITRAGES', '', 'Lien du Google Sheet « Litrages véhicules » : consommation par semaine lue directement'],
+  ['PEAGES_GARES_DEPART', 'ORANGE', 'Péages : gare(s) de départ des tournées (séparées par des virgules) ; plusieurs tournées le même jour sont séparées à chaque départ'],
   ['ID_PAIE_GLEYZES', '', 'Lien du Google Sheet « PAIE GLEYZES » (un onglet par mois : NOVEMBRE 2026…)'],
   ['ID_PAIE_LPB', '', 'Lien du Google Sheet « PAIE LPB » (un onglet par mois)'],
   ['ID_LITRAGES_2027', '', 'Lien du Google Sheet « Litrages véhicules 2027 » (lu en plus de ID_LITRAGES)'],
@@ -1702,9 +1703,30 @@ function recalculerPeages_(ss, mois, cache) {
     var rc = !cands.length ? regles.filter(function (r) { return r.type === 'CONTRAT' && r.contrat && vise(r, badge, camion) && dans(r, jour); })[0] : null;
     var contrat = manuel ? String(v[i][cC] || '') : (rc ? rc.contrat : cands.join('/'));
     // « ne pas prendre en compte » l'emporte même sur un contrat corrigé à la main
-    lignes.push({ i: i, badge: badge, contrat: ignore && !manuel ? '' : contrat, ignore: !!ignore, garde: garde === 'OUI' }); // contrat manuel conservé si la règle est retirée
+    lignes.push({ i: i, badge: badge, contrat: ignore && !manuel ? '' : contrat, ignore: !!ignore, garde: garde === 'OUI', camion: camion, jour: jour,
+      cands: !manuel && !rc && cands.length > 1 ? cands : null }); // contrat manuel conservé si la règle est retirée
     if (contrat && !ignore) parBadge[badge] = 1;
   }
+  // Plusieurs tournées le même jour pour le même camion : la journée est découpée à chaque départ du dépôt (gare d'entrée ORANGE…) ;
+  // les trajets d'avant le premier départ (approche) vont à la 1re tournée, puis 2e départ = 2e tournée, etc. (ordre du planning)
+  var depots = String(lireParametres_(ss).PEAGES_GARES_DEPART || 'ORANGE').split(/[,;\/]+/).map(cle_).filter(String);
+  var cGE = col('Gare_Entree'), cHE = col('Heure_Entree');
+  var heure = function (x) { return x instanceof Date ? Utilities.formatDate(x, FUSEAU, 'HH:mm:ss') : String(x || ''); };
+  var groupes = {};
+  lignes.forEach(function (l) { if (l.cands && !l.ignore) (groupes[l.camion + '|' + l.jour] = groupes[l.camion + '|' + l.jour] || []).push(l); });
+  Object.keys(groupes).forEach(function (k) {
+    var g = groupes[k].slice().sort(function (a, b) {
+      var x = iso(v[a.i][cDE]) + ' ' + heure(cHE >= 0 ? v[a.i][cHE] : ''), y = iso(v[b.i][cDE]) + ' ' + heure(cHE >= 0 ? v[b.i][cHE] : '');
+      return x < y ? -1 : x > y ? 1 : a.i - b.i;
+    });
+    var seg = -1, segs = g.map(function (l) {
+      var gare = cGE >= 0 ? cle_(v[l.i][cGE]) : '';
+      if (depots.some(function (d) { return gare.indexOf(d) === 0; })) seg++;
+      return Math.max(seg, 0);
+    });
+    if (seg < 0) return;   // aucun départ du dépôt ce jour-là : on ne sait pas découper, les contrats restent ensemble
+    g.forEach(function (l, n) { l.contrat = l.cands[Math.min(segs[n], l.cands.length - 1)]; });
+  });
   lignes.forEach(function (l) {
     v[l.i][cC] = l.contrat;
     v[l.i][cR] = l.ignore ? 'ÉCARTÉ' : l.contrat ? (l.contrat.split('/').some(function (x) { return x.indexOf(prefixe) === 0; }) ? 'OUI' : 'NON') : (l.garde || parBadge[l.badge] ? 'À AFFECTER' : 'ÉCARTÉ');
