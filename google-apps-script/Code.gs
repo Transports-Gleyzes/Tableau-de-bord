@@ -1724,13 +1724,13 @@ function recalculerPeages_(ss, mois, cache) {
   var veille = function (j) { var d = new Date(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8, 10) - 1); return Utilities.formatDate(d, FUSEAU, 'yyyy-MM-dd'); };
   var parJour = {};
   lignes.forEach(function (l) { if (!l.ignore && l.jour && !(cMa >= 0 && String(v[l.i][cMa]) === 'OUI')) (parJour[l.camion + '|' + l.jour] = parJour[l.camion + '|' + l.jour] || []).push(l); });
+  var nuit = [];
   Object.keys(parJour).forEach(function (k) {
-    var g = parJour[k].slice().sort(ordre), avant = idx[g[0].camion + '|' + veille(g[0].jour)];
-    if (!avant || !avant.length) return;
+    var g = parJour[k].slice().sort(ordre);
     for (var n = 0; n < g.length; n++) {
       var l = g[n], h = heure(cHE >= 0 ? v[l.i][cHE] : '');
       if (auDepot(cGE >= 0 ? v[l.i][cGE] : '') || auDepot(cGS >= 0 ? v[l.i][cGS] : '') || !h || h >= limiteNuit) break;
-      l.contrat = avant[avant.length - 1]; l.cands = null; parBadge[l.badge] = 1;
+      l.nuit = true; l.cands = null; nuit.push(l);   // contrat fixé après le découpage des journées (celui du dernier péage de la veille)
     }
   });
   var groupes = {};
@@ -1750,6 +1750,12 @@ function recalculerPeages_(ss, mois, cache) {
       seg = 0; segs = g.map(function (l, n) { if (coupures.indexOf(n) >= 0) seg++; return seg; });
     }
     g.forEach(function (l, n) { l.contrat = l.cands[Math.min(segs[n], l.cands.length - 1)]; });
+  });
+  // fin de tournée de nuit : contrat du dernier péage de la veille du même camion (ou, à défaut, de la dernière tournée de la veille au planning)
+  nuit.forEach(function (l) {
+    var j0 = veille(l.jour), prec = (parJour[l.camion + '|' + j0] || []).filter(function (x) { return !x.nuit && x.contrat; }).sort(ordre);
+    var c = prec.length ? prec[prec.length - 1].contrat : ((idx[l.camion + '|' + j0] || []).slice(-1)[0] || '');
+    if (c) { l.contrat = c; parBadge[l.badge] = 1; }
   });
   lignes.forEach(function (l) {
     v[l.i][cC] = l.contrat;
