@@ -1724,7 +1724,13 @@ function recalculerPeages_(ss, mois, cache) {
       if (depots.some(function (d) { return gare.indexOf(d) === 0; })) seg++;
       return Math.max(seg, 0);
     });
-    if (seg < 0) return;   // aucun départ du dépôt ce jour-là : on ne sait pas découper, les contrats restent ensemble
+    if (seg < 0) {   // aucun départ du dépôt ce jour-là : coupure aux plus longues pauses entre deux trajets (une tournée = ses péages, jamais fusionnées)
+      var minutes = function (l) { var h = heure(cHE >= 0 ? v[l.i][cHE] : '').match(/(\d{1,2}):(\d{2})/); return h ? +h[1] * 60 + +h[2] : null; };
+      var nb = Math.min(g[0].cands.length, g.length), pauses = [];
+      for (var n = 1; n < g.length; n++) { var a = minutes(g[n - 1]), b = minutes(g[n]); pauses.push({ n: n, d: a === null || b === null ? 0 : b - a }); }
+      var coupures = pauses.sort(function (x, y) { return y.d - x.d; }).slice(0, nb - 1).map(function (x) { return x.n; });
+      seg = 0; segs = g.map(function (l, n) { if (coupures.indexOf(n) >= 0) seg++; return seg; });
+    }
     g.forEach(function (l, n) { l.contrat = l.cands[Math.min(segs[n], l.cands.length - 1)]; });
   });
   lignes.forEach(function (l) {
