@@ -152,3 +152,10 @@ Depuis le 28/12/2026, les onglets **Comptabilité** et **Alertes** ne sont plus 
 Leur code est entièrement gardé (sections `compta` et `alertes` de Dashboard.html, fonctions `rendreCompta`, `rendreAlertes`) ;
 les alertes continuent d'alimenter le bloc ATTENTION de l'Accueil et le mail du matin.
 Pour les remettre : dans Dashboard.html, rétablir les deux boutons du menu laissés en commentaire sous la mention « ONGLETS MASQUÉS ».
+
+## Nouvelle année : plannings et litrages
+
+Menu **Tableau de bord** du Google Sheet « Tableau de bord entreprise » :
+1. **Créer les plannings de l'année prochaine** : copies Inter et Carburant, liens dans `ID_PLANNING_INTER_<année>` / `ID_PLANNING_CARBURANT_<année>`.
+2. **Plannings de l'année prochaine : tous les mois comme DECEMBRE** : chaque mois des fichiers de la nouvelle année prend les colonnes, formules et mise en forme de DECEMBRE.
+3. **Créer le fichier Litrages de l'année prochaine** : copie du Litrages, semaines décalées de 52 semaines, Km et litres vidés, lien dans `ID_LITRAGES_<année>`.

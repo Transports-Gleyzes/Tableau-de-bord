@@ -131,6 +131,7 @@ function onOpen() {
     .addItem('Planning Carburant : recalculer les onglets CA', 'reparerCAPlanningManuel')
     .addItem('Créer les plannings de l\'année prochaine', 'creerPlanningsAnneeSuivanteManuel')
     .addItem('Plannings de l\'année prochaine : tous les mois comme DECEMBRE', 'alignerPlanningsAnneeProchaine')
+    .addItem('Créer le fichier Litrages de l\'année prochaine', 'creerLitragesAnneeSuivanteManuel')
     .addItem('Planning Inter : mois suivants identiques au modèle (copie d\'essai)', 'alignerPlanningInterEssai')
     .addItem('Planning Inter : mois suivants identiques au modèle (vrai fichier)', 'alignerPlanningInterReel')
     .addToUi();
@@ -3339,6 +3340,57 @@ function alignerPlanningInterReel() {
   var ui = SpreadsheetApp.getUi();
   if (ui.alert('Modifier le vrai planning Inter ?', 'À faire seulement après avoir vérifié la copie d\'essai.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   alignerPlanningInter_(false);
+}
+
+/**
+ * Fichier « Litrages véhicules » de l'année suivante : copie du dernier (ID_LITRAGES ou ID_LITRAGES_<année>), dans le même dossier,
+ * onglets et titres passés à la nouvelle année, dates des semaines décalées de 52 semaines (lundis gardés), cases saisies
+ * (Km début, Km fin, Litres) vidées, formules gardées ; lien noté dans PARAMETRES (ID_LITRAGES_<année>).
+ */
+function creerLitragesAnneeSuivante_(ss, anCible) {
+  var cle = 'ID_LITRAGES_' + anCible, p = lireParametres_(ss);
+  if (String(p[cle] || '').trim()) return 'Litrages ' + anCible + ' : existe déjà (PARAMETRES > ' + cle + ')';
+  var source = classeursPlanning_(ss, 'ID_LITRAGES').slice(-1)[0];
+  if (!source) return 'Litrages : PARAMETRES > ID_LITRAGES vide';
+  var anSrc = String(anCible - 1), fichier = DriveApp.getFileById(source.getId()), dossiers = fichier.getParents();
+  var nom = /20\d\d/.test(source.getName()) ? source.getName().replace(/20\d\d/, String(anCible)) : source.getName() + ' ' + anCible;
+  var copie = dossiers.hasNext() ? fichier.makeCopy(nom, dossiers.next()) : fichier.makeCopy(nom);
+  var ext = SpreadsheetApp.openById(copie.getId()), vides = 0, JOUR = 86400000;
+  ext.getSheets().forEach(function (sh) { var n = sh.getName(); if (n.indexOf(anSrc) >= 0) sh.setName(n.split(anSrc).join(String(anCible))); });
+  ext.getSheets().forEach(function (sh) {
+    if (sh.getLastRow() < 1 || sh.getLastColumn() < 1) return;
+    var rg = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()), v = rg.getValues(), f = rg.getFormulas();
+    // ligne des titres de saisie : celle qui contient « Km » et « Litres »
+    var rT = -1;
+    for (var i = 0; i < Math.min(15, v.length) && rT < 0; i++) {
+      var h = v[i].map(cle_);
+      if (h.some(function (x) { return /^KM/.test(x); }) && h.some(function (x) { return /^LITRE/.test(x); })) rT = i;
+    }
+    var aVider = rT < 0 ? [] : v[rT].map(function (x, c) { return /^KM\s*(DEBUT|FIN|DEPART|ARRIVEE)|^LITRES?$|^LITRES? DE LA SEMAINE|^PLEINS?/.test(cle_(x)) ? c : -1; }).filter(function (c) { return c >= 0; });
+    var change = false;
+    for (var r = 0; r < v.length; r++) for (var c = 0; c < v[r].length; c++) {
+      // pleins tapés en calcul (=456+434) dans une case de saisie : ce sont des saisies, vidées aussi
+      if (f[r][c] && r > rT && rT >= 0 && aVider.indexOf(c) >= 0 && /^=[\d\s+\-*\/.,()]+$/.test(f[r][c])) { f[r][c] = ''; v[r][c] = ''; change = true; continue; }
+      if (f[r][c]) continue;
+      var x = v[r][c];
+      if (x instanceof Date && x.getFullYear() >= 2000) { v[r][c] = new Date(x.getTime() + 364 * JOUR); change = true; }         // semaine suivante de l'année, même jour de la semaine
+      else if (r > rT && rT >= 0 && aVider.indexOf(c) >= 0 && x !== '') { v[r][c] = ''; change = true; }                          // saisies de la semaine
+      else if (typeof x === 'string' && x.indexOf(anSrc) >= 0) { v[r][c] = x.split(anSrc).join(String(anCible)); change = true; }  // titres
+    }
+    if (!change) return;
+    // les formules sont réécrites telles quelles (texte de formule) : elles restent intactes
+    var sortie = v.map(function (l, r2) { return l.map(function (x, c2) { return f[r2][c2] ? f[r2][c2] : x; }); });
+    rg.setValues(sortie);
+    vides++;
+  });
+  majParametre_(cle, ext.getUrl(), 'Lien du Google Sheet « Litrages véhicules ' + anCible + ' » (créé par le tableau de bord ; lu en plus de ID_LITRAGES)');
+  return 'Litrages ' + anCible + ' créé : « ' + nom + ' » (' + vides + ' onglets passés en ' + anCible + ')\n' + ext.getUrl();
+}
+function creerLitragesAnneeSuivanteManuel() {
+  var ss = classeur_(), ui = SpreadsheetApp.getUi(), an = new Date().getFullYear() + 1;
+  if (ui.alert('Créer le fichier Litrages ' + an + ' ?', 'Copie du fichier Litrages véhicules ' + (an - 1) + ' dans le même dossier Drive : onglets et titres en ' + an +
+    ', semaines décalées sur ' + an + ', Km et litres vidés, formules gardées. Le fichier ' + (an - 1) + ' n\'est pas modifié.', ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  ui.alert(creerLitragesAnneeSuivante_(ss, an));
 }
 
 function creerPlanningsAnneeSuivanteManuel() {
