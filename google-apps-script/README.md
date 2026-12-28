@@ -145,3 +145,10 @@ Un fichier Google Sheets de paie par société (`ID_PAIE_GLEYZES`, `ID_PAIE_LPB`
 3. **Simulation brut / net** : mêmes formules que le fichier SIMULATION PAIE (déposé une fois dans « Taux de calcul » : taux rangés dans
    les onglets `PARAMETRES PAIE` et `SALARIES PAIE` du fichier de paie). L'horaire du contrat « à garantir » est payé au minimum
    (sauf mois avec absences) ; le net garanti est contrôlé (net avant frais).
+
+## Onglets masqués (à remettre si besoin)
+
+Depuis le 28/12/2026, les onglets **Comptabilité** et **Alertes** ne sont plus affichés dans le menu du site, à la demande.
+Leur code est entièrement gardé (sections `compta` et `alertes` de Dashboard.html, fonctions `rendreCompta`, `rendreAlertes`) ;
+les alertes continuent d'alimenter le bloc ATTENTION de l'Accueil et le mail du matin.
+Pour les remettre : dans Dashboard.html, rétablir les deux boutons du menu laissés en commentaire sous la mention « ONGLETS MASQUÉS ».

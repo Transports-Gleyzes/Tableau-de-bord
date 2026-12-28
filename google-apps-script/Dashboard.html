@@ -279,7 +279,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
 </head>
 <body>
 <header>
-  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v07/12-prefac2</span></div></div></div>
+  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v28/12-onglets1</span></div></div></div>
   <label class="maj" for="filtreSociete">Société</label>
   <select id="filtreSociete">
     <option value="">Toutes</option><option>Gleyzes</option><option>LPB</option>
@@ -299,8 +299,10 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
   <button role="tab" data-onglet="scaped"><span class="ico-onglet" aria-hidden="true">🛢️</span>Facture SCAPED</button>
   <button role="tab" data-onglet="factureTD"><span class="ico-onglet" aria-hidden="true">🚚</span>Facture TD</button>
   <button role="tab" data-onglet="paie"><span class="ico-onglet" aria-hidden="true">💶</span>Paie</button>
+  <!-- ONGLETS MASQUÉS (demande du 28/12/2026) : Comptabilité et Alertes. Leur code est gardé ; pour les remettre, il suffit de rétablir ces deux lignes :
   <button role="tab" data-onglet="compta"><span class="ico-onglet" aria-hidden="true">📊</span>Comptabilité</button>
   <button role="tab" data-onglet="alertes"><span class="ico-onglet" aria-hidden="true">🔔</span>Alertes <span class="pastille" id="nbAlertes" hidden></span></button>
+  -->
 </nav>
 <main>
   <div id="chargement">Chargement des données…</div>
@@ -670,7 +672,7 @@ function recevoir(d) {
   remplirSelectMois();
   afficherOnglet(ongletActif());
   var graves = d.alertes.filter(function (a) { return a.niveau !== 'a_prevoir'; }).length;
-  var p = document.getElementById('nbAlertes');
+  var p = document.getElementById('nbAlertes') || document.createElement('span');   // onglet Alertes masqué
   p.textContent = graves; p.hidden = !graves;
 }
 
