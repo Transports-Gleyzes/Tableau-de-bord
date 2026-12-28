@@ -80,6 +80,7 @@ var PARAMETRES_DEFAUT = [
   ['ID_PLANNING_INTER_2027', '', 'Lien du Google Sheet « Planning Inter (ITM) 2027 » (lu en plus de ID_PLANNING_INTER)'],
   ['ID_PLANNING_CARBURANT_2027', '', 'Lien du Google Sheet « Planning Carburant 2027 » (lu en plus de ID_PLANNING_CARBURANT)'],
   ['ID_LITRAGES', '', 'Lien du Google Sheet « Litrages véhicules » : consommation par semaine lue directement'],
+  ['PEAGES_HEURE_NUIT', '06:00', 'Péages : un trajet avant cette heure, avant de repasser au dépôt, finit la tournée de nuit de la veille'],
   ['PEAGES_GARES_DEPART', 'ORANGE', 'Péages : gare(s) de départ des tournées (séparées par des virgules) ; plusieurs tournées le même jour sont séparées à chaque départ'],
   ['ID_PAIE_GLEYZES', '', 'Lien du Google Sheet « PAIE GLEYZES » (un onglet par mois : NOVEMBRE 2026…)'],
   ['ID_PAIE_LPB', '', 'Lien du Google Sheet « PAIE LPB » (un onglet par mois)'],
@@ -1712,13 +1713,30 @@ function recalculerPeages_(ss, mois, cache) {
   var depots = String(lireParametres_(ss).PEAGES_GARES_DEPART || 'ORANGE').split(/[,;\/]+/).map(cle_).filter(String);
   var cGE = col('Gare_Entree'), cHE = col('Heure_Entree');
   var heure = function (x) { return x instanceof Date ? Utilities.formatDate(x, FUSEAU, 'HH:mm:ss') : String(x || ''); };
+  var cGS = col('Gare_Sortie'), auDepot = function (x) { var gx = cle_(x); return depots.some(function (d) { return gx.indexOf(d) === 0; }); };
+  var ordre = function (a, b) {
+    var x = iso(v[a.i][cDE]) + ' ' + heure(cHE >= 0 ? v[a.i][cHE] : ''), y = iso(v[b.i][cDE]) + ' ' + heure(cHE >= 0 ? v[b.i][cHE] : '');
+    return x < y ? -1 : x > y ? 1 : a.i - b.i;
+  };
+  // Tournée de nuit qui passe minuit : les trajets du petit matin (avant PEAGES_HEURE_NUIT, 06:00), tant que le camion n'est pas
+  // repassé par le dépôt, appartiennent à la dernière tournée de la veille (même camion)
+  var limiteNuit = String(lireParametres_(ss).PEAGES_HEURE_NUIT || '06:00').trim();
+  var veille = function (j) { var d = new Date(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8, 10) - 1); return Utilities.formatDate(d, FUSEAU, 'yyyy-MM-dd'); };
+  var parJour = {};
+  lignes.forEach(function (l) { if (!l.ignore && l.jour && !(cMa >= 0 && String(v[l.i][cMa]) === 'OUI')) (parJour[l.camion + '|' + l.jour] = parJour[l.camion + '|' + l.jour] || []).push(l); });
+  Object.keys(parJour).forEach(function (k) {
+    var g = parJour[k].slice().sort(ordre), avant = idx[g[0].camion + '|' + veille(g[0].jour)];
+    if (!avant || !avant.length) return;
+    for (var n = 0; n < g.length; n++) {
+      var l = g[n], h = heure(cHE >= 0 ? v[l.i][cHE] : '');
+      if (auDepot(cGE >= 0 ? v[l.i][cGE] : '') || auDepot(cGS >= 0 ? v[l.i][cGS] : '') || !h || h >= limiteNuit) break;
+      l.contrat = avant[avant.length - 1]; l.cands = null; parBadge[l.badge] = 1;
+    }
+  });
   var groupes = {};
   lignes.forEach(function (l) { if (l.cands && !l.ignore) (groupes[l.camion + '|' + l.jour] = groupes[l.camion + '|' + l.jour] || []).push(l); });
   Object.keys(groupes).forEach(function (k) {
-    var g = groupes[k].slice().sort(function (a, b) {
-      var x = iso(v[a.i][cDE]) + ' ' + heure(cHE >= 0 ? v[a.i][cHE] : ''), y = iso(v[b.i][cDE]) + ' ' + heure(cHE >= 0 ? v[b.i][cHE] : '');
-      return x < y ? -1 : x > y ? 1 : a.i - b.i;
-    });
+    var g = groupes[k].slice().sort(ordre);
     var seg = -1, segs = g.map(function (l) {
       var gare = cGE >= 0 ? cle_(v[l.i][cGE]) : '';
       if (depots.some(function (d) { return gare.indexOf(d) === 0; })) seg++;
