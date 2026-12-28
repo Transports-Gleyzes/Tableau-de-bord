@@ -279,7 +279,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
 </head>
 <body>
 <header>
-  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v28/12-scaped1</span></div></div></div>
+  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v28/12-peages2</span></div></div></div>
   <label class="maj" for="filtreSociete">Société</label>
   <select id="filtreSociete">
     <option value="">Toutes</option><option>Gleyzes</option><option>LPB</option>
@@ -1985,7 +1985,12 @@ function rendreReglesPeages() {
   // commentaire écrit : on garde le texte (note) et on ajoute les règles reconnues
   document.getElementById('lireConsigne').onclick = function () {
     var ta = document.getElementById('consignePeages'), mc = document.getElementById('msgConsigne'), texte = ta.value.trim(), M = document.getElementById('moisPeages').value;
-    if (!texte) { mc.className = 'msg err'; mc.textContent = '⚠ Écrivez d\'abord votre commentaire'; return; }
+    if (!texte) {   // sans commentaire : recalcule simplement les contrats de tous les relevés déjà déposés
+      mc.className = 'msg'; mc.textContent = 'Recalcul des contrats de tous les relevés…';
+      appelServeur('recalculerTousPeages').then(function (n) { mc.className = 'msg ok'; mc.textContent = '✓ Contrats recalculés (' + n + ' mois)'; charger(); })
+        .catch(function (e) { mc.className = 'msg err'; mc.textContent = '⚠ ' + e.message; });
+      return;
+    }
     var r = lireConsignePeages(texte, M || new Date().toISOString().slice(0, 7)).filter(function (x) { return x.type !== 'NOTE'; });
     var liste = lireTableau().concat([{ type: 'NOTE', note: texte }], r);
     enregistrer(liste, mc, r.length ? '✓ Enregistré. Compris : ' + r.map(function (x) { return phraseRegle(x).replace(/<[^>]+>/g, ''); }).join(' / ')

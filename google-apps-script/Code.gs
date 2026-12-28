@@ -366,6 +366,7 @@ function calculerDonnees_() {
   etape('paramètres');
   try { d.PREFACS = controlePrefacs_(ss, minuit_(new Date())).mois; } catch (e) { d.PREFACS = {}; d.erreurs.push('Préfacs Intermarché : ' + e.message); }
   etape('préfacs ITM');
+  try { verifierRecalculPeages_(ss); } catch (e) { d.erreurs.push('Recalcul des péages : ' + e.message); }
   try { d.PEAGES_DETAIL = detailPeages_(ss); } catch (e) { d.PEAGES_DETAIL = {}; }
   try { d.PEAGES_BADGES = badgesMois_(ss); } catch (e) { d.PEAGES_BADGES = {}; }
   try { d.PEAGES_REGLES = reglesPeages_(ss); } catch (e) { d.PEAGES_REGLES = []; }
@@ -1665,6 +1666,22 @@ function badgesPeages_(ss) {
  * À AFFECTER (badge Intermarché, jour sans tournée), ÉCARTÉ (badge sans aucune tournée Intermarché ce mois-là).
  * Les contrats saisis à la main (✎) sont conservés.
  */
+// Quand la façon de rattacher les péages aux tournées change, les relevés déjà déposés sont recalculés une fois, tout seuls
+var VERSION_CALCUL_PEAGES = '2026-12-28 tournees-nuit';
+function verifierRecalculPeages_(ss) {
+  var p = PropertiesService.getScriptProperties();
+  if (p.getProperty('VERSION_CALCUL_PEAGES') === VERSION_CALCUL_PEAGES) return;
+  recalculerTousPeages_(ss);
+  p.setProperty('VERSION_CALCUL_PEAGES', VERSION_CALCUL_PEAGES);
+}
+function recalculerTousPeages_(ss) {
+  var mois = {}; peages_(ss).forEach(function (l) { if (l.Mois) mois[l.Mois] = 1; });
+  var cache = {}; Object.keys(mois).sort().forEach(function (m) { recalculerPeages_(ss, m, cache); });
+  return Object.keys(mois).length;
+}
+/** Depuis le site : recalcule les contrats de tous les relevés de péages déjà déposés. */
+function recalculerTousPeages() { invaliderCache_(); return recalculerTousPeages_(classeur_()); }
+
 function recalculerPeages_(ss, mois, cache) {
   var sh = ss.getSheetByName('PEAGES'); if (!sh || sh.getLastRow() < 2) return;
   var prefixe = String(lireParametres_(ss).PREFIXE_PEAGES_REMBOURSES || '7531').trim();
