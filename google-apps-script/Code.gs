@@ -369,6 +369,7 @@ function calculerDonnees_() {
   try { d.PEAGES_REGLES = reglesPeages_(ss); } catch (e) { d.PEAGES_REGLES = []; }
   try { d.INDEXATION = indexationGasoil_(ss); } catch (e) { d.INDEXATION = {}; }
   try { d.FACTURE_TD = infosFactureTD_(ss); } catch (e) { d.FACTURE_TD = {}; }
+  try { d.FACTURE_SCAPED = infosFactureScaped_(); } catch (e) { d.FACTURE_SCAPED = {}; }
   try { d.PEAGES_RELEVES = relevesPeages_(ss); } catch (e) { d.PEAGES_RELEVES = []; }
   try { d.PEAGES_FICHIERS = fichiersPeages_(ss); } catch (e) { d.PEAGES_FICHIERS = []; }
   try { d.PEAGES_GARDES = gardesPeages_(); } catch (e) { d.PEAGES_GARDES = {}; }
@@ -1245,12 +1246,20 @@ function livraisonsScaped_(ss, mois) {
  * sites : [{ lieu, entete: [lignes de texte], km, prix, livraisons: [{ m3, lvn, jour }], dd: { nb, prix } | null }]
  * zone : nombre de lignes utilisables par page. Renvoie des pages de lignes { type, ... } ('' = ligne vide).
  */
-function planFactureScaped_(sites, zone, extra) {
-  var pages = [[]], page = function () { return pages[pages.length - 1]; };
-  var place = function (n) { if (page().length + n > zone) pages.push([]); };
+function planFactureScaped_(sites, zone, extra, unSiteParPage) {
+  // unSiteParPage (facture SCAPED) : chaque lieu commence sur une nouvelle page, en-tête du lieu repris si la page déborde
+  var pages = [[]], page = function () { return pages[pages.length - 1]; }, siteCourant = null;
+  var nouvelle = function () { var p = []; p.site = siteCourant ? siteCourant.lieu : ''; pages.push(p); };
+  var place = function (n) {
+    if (page().length + n <= zone) return;
+    nouvelle();
+    if (unSiteParPage && siteCourant) { siteCourant.entete.forEach(function (t) { ajout({ type: 'texte', texte: t }); }); ajout({ type: '' }); }
+  };
   var ajout = function (x) { page().push(x); };
   sites.forEach(function (s) {
-    place(s.entete.length + 1 + 2);   // en-tête du site + une livraison au moins sur la même page
+    siteCourant = s;
+    if (unSiteParPage) { if (page().length) nouvelle(); page().site = s.lieu; }
+    else place(s.entete.length + 1 + 2);   // en-tête du site + une livraison au moins sur la même page
     s.entete.forEach(function (t) { ajout({ type: 'texte', texte: t }); });
     ajout({ type: '' });
     s.livraisons.forEach(function (l) {
@@ -1278,7 +1287,30 @@ function planFactureScaped_(sites, zone, extra) {
  * le double dépotage (« DD » au planning), les totaux par page et la page récapitulative.
  * La facture est aussi enregistrée dans FACTURES_CLIENTS pour le contrôle des factures.
  */
-function genererFactureScaped(mois) { return genererFactureCarbu_({ mois: mois }); }
+function genererFactureScaped(mois, numero) {
+  invaliderCache_();
+  numero = String(numero || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (/^\d{4,}$/.test(numero)) numero = 'FA' + numero;
+  if (numero && !/^[A-Z]{1,3}\d{4,}$/.test(numero)) throw new Error('Numéro de facture invalide (ex. FA2019924)');
+  var res = genererFactureCarbu_({ mois: mois, numero: numero || null });
+  if (numero) {   // numéro suivi, comme la facture TD
+    var p = PropertiesService.getScriptProperties(), par = {};
+    try { par = JSON.parse(p.getProperty('SCAPED_NUMEROS') || '{}'); } catch (e) {}
+    par[mois] = numero; p.setProperty('SCAPED_NUMEROS', JSON.stringify(par));
+    var n = function (x) { return +(String(x || '').match(/\d+/) || [0])[0]; };
+    if (n(numero) > n(p.getProperty('SCAPED_DERNIER_NUMERO'))) p.setProperty('SCAPED_DERNIER_NUMERO', numero);
+  }
+  return res;
+}
+
+/** N° des factures SCAPED : par mois, et le dernier numéro utilisé (SCAPED ou TD, même suite de numéros). */
+function infosFactureScaped_() {
+  var p = PropertiesService.getScriptProperties(), par = {};
+  try { par = JSON.parse(p.getProperty('SCAPED_NUMEROS') || '{}'); } catch (e) {}
+  var n = function (x) { return +(String(x || '').match(/\d+/) || [0])[0]; };
+  var a = p.getProperty('SCAPED_DERNIER_NUMERO') || '', b = p.getProperty('TD_DERNIER_NUMERO') || '';
+  return { parMois: par, dernier: n(b) > n(a) ? b : a };
+}
 
 /**
  * Cœur commun des factures préparées dans le classeur des factures SCAPED (même mise en page) :
@@ -1377,7 +1409,7 @@ function genererFactureCarbu_(cfg) {
     sites.forEach(function (s2) { s2.livraisons.forEach(function (l) { baseTD += Math.round(l.m3 * s2.prix * 100) / 100; }); if (s2.dd) baseTD += s2.dd.nb * s2.dd.prix; });
     extra.push({ type: 'index', texte: 'INDEXATION CARBURANT : + ' + pctTD + ' %', montant: Math.round(baseTD * pctTD) / 100, pct: pctTD });
   }
-  var pages = planFactureScaped_(sites, zone, extra);
+  var pages = planFactureScaped_(sites, zone, extra, !td);
   // Onglet du mois : remplacé s'il existe déjà
   var ancien = fac.getSheetByName(nomOnglet);
   if (ancien) fac.deleteSheet(ancien);
@@ -1442,7 +1474,7 @@ function genererFactureCarbu_(cfg) {
   var lignesSous = [];
   ligneTotaux.forEach(function (rt, i) {
     var r = baseR + decal + i * 2;
-    sh.getRange(r, 1).setValue('Sous total page ' + (i + 1));
+    sh.getRange(r, 1).setValue('Sous total page ' + (i + 1) + (!td && pages[i] && pages[i].site ? ' - ' + pages[i].site : ''));
     sh.getRange(r, cS + 1).setFormula('=G' + rt);
     lignesSous.push(colonneLettre_(cS + 1) + r);
   });

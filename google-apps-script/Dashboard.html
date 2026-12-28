@@ -279,7 +279,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
 </head>
 <body>
 <header>
-  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v28/12-onglets1</span></div></div></div>
+  <div class="marque"><span class="logo" aria-hidden="true">🚛</span><div><h1>Tableau de bord</h1><div class="sous-marque">Transports Gleyzes · LP Transports · <span title="Version du site">v28/12-scaped1</span></div></div></div>
   <label class="maj" for="filtreSociete">Société</label>
   <select id="filtreSociete">
     <option value="">Toutes</option><option>Gleyzes</option><option>LPB</option>
@@ -504,6 +504,7 @@ details.badge-peage .docs { display: flex; flex-wrap: wrap; gap: 6px 14px; margi
       <p class="note">Prépare l'onglet du mois dans le classeur des factures SCAPED, à partir du planning Carburant : une ligne par livraison (m³, LVN),
         le prix du mois précédent, les doubles dépotages (« DD » au planning), les totaux par page et le récapitulatif. Relisez puis Fichier &gt; Télécharger &gt; PDF.</p>
       <div class="barre"><label for="moisScaped">Mois</label><select id="moisScaped"></select>
+        <label for="numScaped">N° de facture</label><input id="numScaped" size="12" placeholder="ex. FA2019924">
         <button id="btnScaped" class="primaire">Préparer la facture</button><span class="msg" id="msgScaped"></span></div>
       <div id="apercuScaped"></div>
       <details style="margin-top:12px"><summary><b>Avoir SCAPED</b> : coller le mail de demande d'avoir</summary>
@@ -3007,11 +3008,16 @@ function rendreScaped() {
     lieux.map(function (k) { var x = par[k]; return '<tr><td>' + txt(k) + '</td><td class="n">' + x.nb + '</td><td class="n">' + fmtNb.format(x.m3) + '</td><td class="n">' + (x.dd || '') +
       '</td><td class="n">' + eur(x.ca) + '</td><td>' + (x.sansLvn ? '⚠ ' + x.sansLvn + ' sans LVN' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   sel.onchange = rendreScaped;
+  // n° de facture : celui déjà donné à ce mois, sinon le suivant du dernier utilisé (SCAPED ou TD)
+  var FS = D.FACTURE_SCAPED || {}, nS = document.getElementById('numScaped');
+  var suivantS = function (n) { var m = String(n || '').match(/^(\D*)(\d+)$/); return m ? m[1] + String(+m[2] + 1).padStart(m[2].length, '0') : ''; };
+  if (nS.dataset.mois !== M) { nS.value = (FS.parMois || {})[M] || suivantS(FS.dernier); nS.dataset.mois = M; }
   document.getElementById('btnScaped').onclick = function () {
     var m = document.getElementById('msgScaped');
     if (!confirm('Préparer la facture SCAPED de ' + nomMois(M) + ' ? Si l\'onglet du mois existe déjà, il est remplacé.')) return;
     m.className = 'msg'; m.textContent = 'Préparation…';
-    appelServeur('genererFactureScaped', M).then(function (r) {
+    if (!nS.value.trim()) { m.className = 'msg err'; m.textContent = 'Indiquez le n° de facture (ex. FA2019924).'; return; }
+    appelServeur('genererFactureScaped', M, nS.value.trim()).then(function (r) {
       m.className = 'msg ok';
       m.innerHTML = '✓ Facture ' + txt(r.numero) + ' : ' + r.livraisons + ' livraisons, ' + fmtEur2.format(r.totalHT) + ' HT, ' + r.pages + ' pages — <a href="' + txt(r.url) + '" target="_blank" rel="noopener">ouvrir l\'onglet « ' + txt(r.onglet) + ' »</a>' +
         (r.avertissements.length ? '<div class="note">⚠ ' + r.avertissements.map(txt).join('<br>⚠ ') + '</div>' : '');
