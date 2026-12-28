@@ -1343,7 +1343,8 @@ function genererFactureCarbu_(cfg) {
     ') : vérifiez la colonne « LIEU DE LIVRAISON » de l\'onglet du mois (titre et cases remplies : ORGON, SALERNES, MALLEMORT…)');
   var avert = [], parSite = {}, ordre = Object.keys(infos);
   livs.forEach(function (l) {
-    var k = cle_(l.lieu), connu = ordre.filter(function (o) { return memeLieu_(o, k); })[0] || k;
+    // facture TD : inchangée, toutes les livraisons sous « FOS SUR MER / BRIGNOLES » quel que soit le lieu lu au planning
+    var k = td ? '' : cle_(l.lieu), connu = td ? '' : ordre.filter(function (o) { return memeLieu_(o, k); })[0] || k;
     if (ordre.indexOf(connu) < 0) ordre.push(connu);
     (parSite[connu] = parSite[connu] || []).push(l);
   });
