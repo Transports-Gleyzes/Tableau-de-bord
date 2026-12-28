@@ -1246,6 +1246,7 @@ function livraisonsScaped_(ss, mois) {
  * sites : [{ lieu, entete: [lignes de texte], km, prix, livraisons: [{ m3, lvn, jour }], dd: { nb, prix } | null }]
  * zone : nombre de lignes utilisables par page. Renvoie des pages de lignes { type, ... } ('' = ligne vide).
  */
+var FORMAT_3DEC_ = '#,##0.000 "€"';   // facture SCAPED : prix unitaires, totaux de ligne, total de page et sous-totaux
 function planFactureScaped_(sites, zone, extra, unSiteParPage) {
   // unSiteParPage (facture SCAPED) : chaque lieu commence sur une nouvelle page, en-tête du lieu repris si la page déborde
   var pages = [[]], page = function () { return pages[pages.length - 1]; }, siteCourant = null;
@@ -1455,11 +1456,13 @@ function genererFactureCarbu_(cfg) {
       else if (x.type === 'transport' || x.type === 'dd') {
         fmt(rTrans).copyTo(sh.getRange(r, 1), { formatOnly: true });
         cel.setValues([[x.type === 'dd' ? 'DOUBLE DEPOTAGE' : 'TRANSPORTS CARBURANT', '', '', x.type === 'dd' ? x.nb : x.m3, x.prix, 0.2, '=D' + r + '*E' + r]]);
+        if (!td) { sh.getRange(r, 5).setNumberFormat(FORMAT_3DEC_); sh.getRange(r, 7).setNumberFormat(FORMAT_3DEC_); }   // SCAPED : prix et totaux à 3 décimales
         totalHT += Math.round((x.type === 'dd' ? x.nb : x.m3) * x.prix * 100) / 100;
       }
     });
     var rt = base + rTotal;
     sh.getRange(rt, cTotal + 2).setFormula('=SUM(G' + r0 + ':G' + (r0 + zone) + ')');
+    if (!td) sh.getRange(rt, cTotal + 2).setNumberFormat(FORMAT_3DEC_);
     ligneTotaux.push(rt);
     var pn = pageNoDe(debuts[0], hauteur); if (pn) sh.getRange(base + pn[0], pn[1] + 1).setNumberFormat('@').setValue((ip + 1) + '/' + nbPages);
   });
@@ -1476,6 +1479,7 @@ function genererFactureCarbu_(cfg) {
     var r = baseR + decal + i * 2;
     sh.getRange(r, 1).setValue('Sous total page ' + (i + 1) + (!td && pages[i] && pages[i].site ? ' - ' + pages[i].site : ''));
     sh.getRange(r, cS + 1).setFormula('=G' + rt);
+    if (!td) sh.getRange(r, cS + 1).setNumberFormat(FORMAT_3DEC_);
     lignesSous.push(colonneLettre_(cS + 1) + r);
   });
   var rHT = rv.map(function (l) { return l.map(cle_); }).findIndex(function (l) { return l.indexOf('H.T') >= 0 || l.indexOf('HT') >= 0; });
